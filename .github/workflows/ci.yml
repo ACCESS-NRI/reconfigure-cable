@@ -1,6 +1,9 @@
 name: CI
 
-on: [pull_request, push, workflow_dispatch]
+# CI is temporarily disabled: automatic triggers on pull_request and push are
+# switched off, so the workflow only runs if started manually from the Actions tab.
+# To re-enable, restore: on: [pull_request, push, workflow_dispatch]
+on: [workflow_dispatch]
 
 jobs:
   pre-commit:

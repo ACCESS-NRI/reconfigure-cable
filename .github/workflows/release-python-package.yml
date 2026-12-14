@@ -1,0 +1,20 @@
+# Release um_masked_regrid when a version tag (e.g. v1.0.0) is pushed.
+# The actual build/publish/release logic lives in ACCESS-NRI's shared
+# reusable workflow; this file only decides *when* to run it and with what options.
+name: Release Python package
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  release:
+    uses: access-nri/actions/.github/workflows/release-python-package.yml@main
+    with:
+      # Tags carry a "v" prefix (matches versioneer's tag_prefix)
+      version-prefix: v
+    # Passes PYPI_TOKEN, ANACONDA_TOKEN, ANACONDA_USERNAME from repo/org secrets
+    secrets: inherit
+    permissions:
+      contents: write

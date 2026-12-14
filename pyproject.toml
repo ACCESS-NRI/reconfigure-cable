@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reconfigure_cable"
-version = "0.0.1"
+version = "0.1.1"  # keep in sync with the release tag (e.g. v0.1.1)
 description = "Reconfigure CABLE fields in UM restart dumps"
 readme = "README.md"
 authors = [

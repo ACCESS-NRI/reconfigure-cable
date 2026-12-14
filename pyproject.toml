@@ -23,7 +23,7 @@ dependencies = [
   "scipy",
   "scitools-iris>=3.7",
   "typer",
-  "um_masked_regrid @ git+https://github.com/ACCESS-NRI/um-masked-regrid",
+  "um_masked_regrid>=0.1.0",  # published on PyPI/Anaconda; git URLs break the conda recipe build
 ]
 
 [project.optional-dependencies]

@@ -5,6 +5,8 @@
 Top-level package for reconfigure-cable.
 """
 
+from importlib.metadata import version
+
 __author__ = "ACCESS-NRI and contributors"
 __email__ = 'lachlan.whyborn@anu.edu.au'
-__version__ = '0.1.2'  # keep in sync with pyproject.toml and the release tag
+__version__ = version('reconfigure_cable')

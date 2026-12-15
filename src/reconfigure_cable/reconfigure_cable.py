@@ -8,6 +8,8 @@ level code free of side effects.
 """
 from concurrent.futures import ProcessPoolExecutor
 import multiprocessing
+import os
+import tempfile
 import iris
 import mule
 import numpy
@@ -79,6 +81,25 @@ ZERO_DEG_C = 273.15  # K
 # used where there is no soil moisture to freeze (degrees C).
 NO_FREEZE_T_MAX = -273.15
 
+# Fields that determine whether a reconfiguration is needed. If all of these
+# match between the source and target (in value, domain and resolution), the
+# regridding would reproduce the source CABLE fields, so it can be skipped.
+CHANGE_CHECK_STASH = [
+        'm01s00i030',  # Land-sea mask: which points carry CABLE fields
+        'm01s00i033',  # Orography: drives the lapse rate temperature adjustment
+        'm01s00i040',  # Volumetric wilting point (soil moisture stress)
+        'm01s00i041',  # Volumetric critical point (soil moisture stress)
+        'm01s00i043',  # Volumetric saturation point (clipping, frozen fraction)
+        'm01s00i048',  # Saturated soil water suction (frozen fraction)
+        'm01s00i207',  # Clapp-Hornberger b exponent (frozen fraction)
+        'm01s00i216',  # Tile area fractions: where each vegetation tile exists
+        ]
+# Tolerances for comparing field values (see numpy.allclose), small enough to
+# only ignore round-off differences, e.g. from repacking a dump.
+CHANGE_CHECK_RTOL = 1e-6
+CHANGE_CHECK_ATOL = 1e-8
+
+
 def load_fields(file, stash_ids):
     """
     Load in the specified stash IDs as cubes from the specified file, returned
@@ -93,6 +114,106 @@ def load_fields(file, stash_ids):
 
     return {str(cube.attributes['STASH']): cube
             for cube in iris.load(file, cons)}
+
+
+def fields_differ(source_cube, target_cube, rtol, atol):
+    """
+    Return True if the two cubes differ in resolution, domain or value.
+
+    - Resolution: the array shapes differ.
+    - Domain: the horizontal coordinate points differ (within the
+      tolerances), or the coordinate systems differ (e.g. a different rotated
+      pole).
+    - Value: the masks differ (e.g. a different land-sea mask in land-packed
+      fields), or any unmasked value differs by more than the tolerances
+      (see numpy.allclose).
+    """
+    if source_cube.shape != target_cube.shape:
+        return True
+
+    # axis='X'/'Y' finds the horizontal coordinates whether the grid is
+    # regular (longitude/latitude) or rotated (grid_longitude/grid_latitude).
+    for axis in ('X', 'Y'):
+        source_coord = source_cube.coord(axis=axis)
+        target_coord = target_cube.coord(axis=axis)
+        if source_coord.coord_system != target_coord.coord_system:
+            return True
+        if not numpy.allclose(source_coord.points, target_coord.points,
+                              rtol=rtol, atol=atol):
+            return True
+
+    source_data = source_cube.data
+    target_data = target_cube.data
+    source_mask = numpy.ma.getmaskarray(source_data)
+    if not numpy.array_equal(source_mask, numpy.ma.getmaskarray(target_data)):
+        return True
+
+    # Masks match, so compare only the unmasked values.
+    unmasked = ~source_mask
+    source_values = numpy.ma.getdata(source_data)[unmasked]
+    target_values = numpy.ma.getdata(target_data)[unmasked]
+
+    # Floating point fields can carry round-off differences, so compare them
+    # within the tolerances. Boolean and integer fields (e.g. a logical land
+    # mask) have no round-off, and numpy.allclose can't subtract booleans,
+    # so compare them exactly.
+    both_floating = (numpy.issubdtype(source_values.dtype, numpy.floating)
+                     and numpy.issubdtype(target_values.dtype, numpy.floating))
+    if both_floating:
+        return not numpy.allclose(source_values, target_values,
+                                  rtol=rtol, atol=atol)
+    return not numpy.array_equal(source_values, target_values)
+
+
+def find_changed_fields(source, target, stash_ids, rtol, atol):
+    """
+    Return the sorted list of STASH codes (e.g. 'm01s00i033') in stash_ids
+    whose fields differ between the source and target files (see
+    fields_differ). A field missing from either file counts as changed. An
+    empty list means no reconfiguration is needed.
+    """
+    source_fields = load_fields(source, stash_ids)
+    target_fields = load_fields(target, stash_ids)
+
+    return sorted(
+            stash for stash in stash_ids
+            if stash not in source_fields or stash not in target_fields
+            or fields_differ(source_fields[stash], target_fields[stash],
+                             rtol, atol))
+
+
+def write_dump_safely(dump, output):
+    """
+    Write the mule dump to output via a temporary file in the same directory,
+    which is then renamed onto output.
+
+    Mule reads field data lazily from the file the dump was loaded from, so
+    writing straight over that file (as with --overwrite) would overwrite
+    data before it is read. Renaming also means output is never left half
+    written if something fails.
+    """
+    output_dir = os.path.dirname(os.path.abspath(output))
+    with tempfile.NamedTemporaryFile(dir=output_dir, suffix='.tmp',
+                                     delete=False) as temp_file:
+        temp_path = temp_file.name
+    try:
+        dump.to_file(temp_path)
+        # The temporary file is created readable by its owner only. Give it
+        # the permissions of the file it replaces, or the usual permissions
+        # for a new file (rw-rw-rw- minus the user's umask).
+        if os.path.exists(output):
+            permissions = os.stat(output).st_mode & 0o777
+        else:
+            umask = os.umask(0)
+            os.umask(umask)
+            permissions = 0o666 & ~umask
+        os.chmod(temp_path, permissions)
+        os.replace(temp_path, output)
+    except BaseException:
+        # Don't leave the partial temporary file behind on failure
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
+        raise
 
 
 def insert_into_dump(field_data, dump, stash_id, level):
@@ -1026,4 +1147,5 @@ def main(source, target, output, n_workers, fallback_distance_km):
             -32768
             )
 
-    target_dump.to_file(output)
+    # output may be the target file itself (--overwrite), so write safely
+    write_dump_safely(target_dump, output)

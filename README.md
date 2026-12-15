@@ -38,10 +38,22 @@ but on some systems (such as NCI) they are provided by the environment.
 
 ```bash
 reconfigure-cable --source SOURCE.dump --target TARGET.dump --output NEW.dump
+# or, to replace TARGET.dump in place:
+reconfigure-cable --source SOURCE.dump --target TARGET.dump --overwrite
 ```
+
+The reconfiguration only runs when it is needed: if the land-sea mask,
+orography, tile (vegetation) area fractions and soil hydrology fields
+(wilting, critical and saturation points, saturated soil suction and the
+Clapp-Hornberger b exponent) all match between the source and target, in
+value (within round-off), domain and resolution, the tool prints a message
+and writes nothing.
 
 Options:
 
+* `--output FILE` / `--overwrite`: where to write the new restart. Give
+  exactly one: a new file, or `--overwrite` to replace `--target`.
+* `--force`: reconfigure even when none of the fields above have changed.
 * `--workers N`: number of tiles to regrid in parallel. Defaults to the number
   of CPU cores available to the process, up to 17 (the number of tiles).
 * `--fallback-distance-km KM`: target points further than this from any source

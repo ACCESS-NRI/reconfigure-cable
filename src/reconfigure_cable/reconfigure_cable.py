@@ -196,6 +196,20 @@ def write_dump_safely(dump, output):
     with tempfile.NamedTemporaryFile(dir=output_dir, suffix='.tmp',
                                      delete=False) as temp_file:
         temp_path = temp_file.name
+    def to_file_unvalidated(output_path):
+        # Same as mule's UMFile.to_file, but without its validate() call. Mule's
+        # validation checks every field's grid against the file's header, and
+        # river fields are on a different grid by design, so validation always
+        # fails for most restarts. Validation is skipped altogether.
+        with open(output_path, 'wb') as output_file:
+            # _write_to_file is mule's internal routine that writes the dump's
+            # contents to an open file. It is private to mule, so re-check this
+            # if mule is upgraded.
+            dump._write_to_file(output_file)
+
+    # Replace to_file on this dump object only, so mule itself is unchanged
+    dump.to_file = to_file_unvalidated
+
     try:
         dump.to_file(temp_path)
         # The temporary file is created readable by its owner only. Give it

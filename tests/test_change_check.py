@@ -105,15 +105,18 @@ def test_changed_coord_system_differs(base_data):
 
 
 class FakeDump:
-    """Stands in for a mule dump: to_file writes the given bytes."""
+    """
+    Stands in for a mule dump. write_dump_safely replaces to_file with a
+    version that calls _write_to_file, so the fake provides that method,
+    which writes the given bytes.
+    """
 
     def __init__(self, contents, fail=False):
         self.contents = contents
         self.fail = fail
 
-    def to_file(self, path):
-        with open(path, 'wb') as output_file:
-            output_file.write(self.contents)
+    def _write_to_file(self, output_file):
+        output_file.write(self.contents)
         if self.fail:
             raise RuntimeError('write failed')
 
